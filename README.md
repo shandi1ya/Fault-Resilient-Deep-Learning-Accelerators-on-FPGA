@@ -4,7 +4,7 @@ A B.Tech. research workspace for investigating how faults in FPGA inference hard
 
 ## Project status
 
-The current deliverable is **BTP Lab**, the software workspace for planning and documenting the hardware study. The board, network and injection model are candidates for discussion with the faculty mentor. The starting examples illustrate the arithmetic. They are not measurements from an FPGA. No completed RTL implementation or publication is claimed.
+**BTP Lab** is a one-page tracker for tasks, project context, materials and notes. The board, network and injection model are candidates for discussion with the faculty mentor. The starter examples illustrate the arithmetic. RTL implementation, hardware measurements and publication review are planned work.
 
 ## Using the workspace
 
@@ -12,7 +12,7 @@ The current deliverable is **BTP Lab**, the software workspace for planning and 
 - Collect references, annotate them and compare two or three papers side by side.
 - Link a gap to evidence. Revise architecture and tooling decisions without losing earlier versions.
 - Track verification, fault injection, milestones and questions across semesters 6 and 7.
-- Export the current notebook as Markdown or JSON from the sidebar.
+- Export the current notebook as Markdown or JSON from the footer.
 
 The [workspace source](./workspace) includes a local development guide, the starter literature notes and the database schema. Live entries, private exports, credentials and deployment identifiers are excluded from Git. A fresh installation starts from the curated examples.
 
