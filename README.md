@@ -2,6 +2,10 @@
 
 A B.Tech. research workspace for investigating how faults in FPGA inference hardware affect predictions and what it costs to protect the datapath. The hardware description language for the project is **Verilog**.
 
+[Open the tracker on Vercel](https://fault-resilient-deep-learning-accel.vercel.app/)
+
+The public tracker saves your entries and their revisions in this browser using IndexedDB. Other devices, browser profiles and the separate private workspace have independent data. Anyone using the same browser profile can see its notes. Use Export for backups before clearing site data.
+
 ## Project status
 
 **BTP Lab** is a one-page tracker for tasks, project context, materials and notes. The board, network and injection model are candidates for discussion with the faculty mentor. The starter examples illustrate the arithmetic. RTL implementation, hardware measurements and publication review are planned work.
@@ -15,6 +19,12 @@ A B.Tech. research workspace for investigating how faults in FPGA inference hard
 - Export the current notebook as Markdown or JSON from the footer.
 
 The [workspace source](./workspace) includes a local development guide, the starter literature notes and the database schema. Live entries, private exports, credentials and deployment identifiers are excluded from Git. A fresh installation starts from the curated examples.
+
+## Vercel deployment
+
+Use the repository root as the Vercel project directory. Run `npm ci` and `npm run build` to produce the static site in `dist/`. Serve it locally with `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist` and open http://127.0.0.1:8080/.
+
+The browser entry point shares the tracker UI and starter content with the [Worker version](./workspace). Its local database requires no hosted credentials. The Worker version has a separate setup for authenticated storage.
 
 ## Proposed study
 

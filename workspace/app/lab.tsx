@@ -57,6 +57,25 @@ import {
   type Kind,
 } from "./model";
 import { seed } from "./seed";
+import { readNotebook, saveToNotebook } from "./browser-store";
+
+async function readServer(id?: string): Promise<Entry[]> {
+  const path = id ? "/api/entries?id=" + encodeURIComponent(id) : "/api/entries";
+  const response = await fetch(path, { cache: "no-store" });
+  if (!response.ok) throw Error("Could not load entries.");
+  return response.json();
+}
+
+async function saveToServer(entry: Entry): Promise<Entry | null> {
+  const response = await fetch("/api/entries", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-btp-write": "1" },
+    body: JSON.stringify(entry),
+  });
+  if (response.status === 409) return null;
+  if (!response.ok) throw Error(((await response.json()) as { error?: string }).error || "Could not save.");
+  return response.json();
+}
 
 const icons: Record<Section, LucideIcon> = {
   overview: LayoutGrid,
@@ -336,7 +355,11 @@ function download(entries: Entry[], md: boolean) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-export default function Lab({ initial }: { initial: Entry[] }) {
+export default function Lab({ initial, notebook }: {
+  initial: Entry[];
+  notebook?: IDBDatabase;
+}) {
+  const read = (key?: string) => notebook ? readNotebook(notebook, key) : readServer(key);
   const [entries, setEntries] = useState(initial),
     [popup, setPopup] = useState<Popup>("none");
   const [semester, setSemester] = useState(semesterOptions[0]);
@@ -433,17 +456,14 @@ export default function Lab({ initial }: { initial: Entry[] }) {
   }, [popup, dirty, saving]);
   async function refresh() {
     try {
-      const r = await fetch("/api/entries", { cache: "no-store" });
-      if (r.ok) {
-        const fresh: Entry[] = await r.json();
-        setEntries((old) => {
-          const merged = new Map(old.map((e) => [e.id, e]));
-          for (const e of fresh)
-            if ((merged.get(e.id)?.version || 0) < e.version)
-              merged.set(e.id, e);
-          return Array.from(merged.values());
-        });
-      }
+      const fresh = await read();
+      setEntries((old) => {
+        const merged = new Map(old.map((e) => [e.id, e]));
+        for (const e of fresh)
+          if ((merged.get(e.id)?.version || 0) < e.version)
+            merged.set(e.id, e);
+        return Array.from(merged.values());
+      });
     } catch {}
   }
   useEffect(() => {
@@ -462,19 +482,13 @@ export default function Lab({ initial }: { initial: Entry[] }) {
     };
     if (first) setDraft(update);
     try {
-      const r = await fetch("/api/entries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-btp-write": "1" },
-        body: JSON.stringify(update),
-      });
-      if (!r.ok) {
-        if (r.status === 409) await refresh();
-        throw Error(
-          ((await r.json()) as { error: string }).error ||
-            "Save failed. Retry your changes.",
-        );
+      const data = notebook
+        ? await saveToNotebook(notebook, update)
+        : await saveToServer(update);
+      if (!data) {
+        await refresh();
+        throw Error("A newer revision exists. Copy any unsaved text, then reopen the latest entry.");
       }
-      const data: Entry = await r.json();
       setEntries((arr) =>
         arr.some((v) => v.id === data.id)
           ? arr.map((v) => (v.id === data.id ? data : v))
@@ -512,11 +526,7 @@ export default function Lab({ initial }: { initial: Entry[] }) {
     setHistory(null);
     open("history");
     try {
-      const r = await fetch("/api/entries?id=" + encodeURIComponent(e.id), {
-        cache: "no-store",
-      });
-      if (!r.ok) throw Error();
-      const list: Entry[] = await r.json();
+      const list = await read(e.id);
       const start = seed.find((s) => s.id === e.id);
       if (start) list.push(start);
       setHistory(list);
@@ -1217,6 +1227,7 @@ export default function Lab({ initial }: { initial: Entry[] }) {
             Download a snapshot of all {entries.length} entries, including
             current notes and archived items. Earlier revisions stay in BTP Lab.
           </p>
+          {notebook && <p>Changes stay in this browser. Export a backup before clearing site data or changing devices.</p>}
           <button className="export" onClick={() => download(entries, true)}>
             <FileText />
             <span>
@@ -1500,6 +1511,7 @@ export default function Lab({ initial }: { initial: Entry[] }) {
         <footer className="foot">
           <span>
             {done} / {milestones.length} tasks complete across both semesters
+            {notebook && " · Saved in this browser only"}
           </span>
           <button className="link soft" onClick={() => open("archive")}>
             <Archive size={15} />
@@ -1533,8 +1545,8 @@ export default function Lab({ initial }: { initial: Entry[] }) {
             </>
           ) : (
             <>
-              <CloudCheck size={18} />
-              {toast}
+              {notebook ? <CircleCheck size={18} /> : <CloudCheck size={18} />}
+              {toast}{notebook && " in this browser"}
             </>
           )}
         </div>
