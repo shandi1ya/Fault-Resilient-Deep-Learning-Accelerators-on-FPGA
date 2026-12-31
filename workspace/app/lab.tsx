@@ -240,6 +240,11 @@ function Modal({
   useEffect(() => {
     const d = ref.current!;
     d.showModal();
+    // Native dialogs focus the close button before React's autoFocus can run.
+    // Keep closed optional fields out of the initial typing path.
+    d.querySelector<HTMLElement>(
+      ".editor > .field input, .editor > .field textarea, .searchbox input",
+    )?.focus({ preventScroll: true });
     const prior = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -725,7 +730,6 @@ export default function Lab({ initial, notebook }: {
                 {draft.kind === "question" ? "Question" : draft.kind === "milestone" ? "Task" :
                   draft.kind === "paper" || draft.kind === "note" ? "Title (optional)" : "Title"}
                 <input
-                  autoFocus={draft.kind !== "note" && draft.kind !== "paper"}
                   required={draft.kind !== "note" && draft.kind !== "paper"}
                   value={draft.title}
                   maxLength={360}
@@ -742,15 +746,15 @@ export default function Lab({ initial, notebook }: {
               </label>
             );
             const statusField = draft.kind !== "context" && draft.kind !== "note" && (
-            <label className="field">
-              Status
-              <Select
-                label="Status"
-                value={draft.status}
-                options={states[draft.kind]}
-                onChange={(s) => change({ status: s })}
-              />
-            </label>
+              <label className="field">
+                Status
+                <Select
+                  label="Status"
+                  value={draft.status}
+                  options={states[draft.kind]}
+                  onChange={(s) => change({ status: s })}
+                />
+              </label>
             );
             const pick = {
               milestone: draft.id ? ["semester", "date", "notes"] : [],
@@ -776,7 +780,6 @@ export default function Lab({ initial, notebook }: {
                   {label}
                   {type === "long" ? (
                     <textarea
-                      autoFocus={draft.kind === "note" || draft.kind === "context"}
                       placeholder={hint}
                       maxLength={18000}
                       rows={key === "notes" ? 5 : 3}
@@ -818,7 +821,6 @@ export default function Lab({ initial, notebook }: {
                     />
                   ) : (
                     <input
-                      autoFocus={draft.kind === "paper" && key === "url"}
                       type={type || "text"}
                       placeholder={hint}
                       maxLength={18000}
@@ -1131,7 +1133,6 @@ export default function Lab({ initial, notebook }: {
             <Search />
             <input
               placeholder="Search titles, questions and notes…"
-              autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
