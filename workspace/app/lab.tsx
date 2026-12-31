@@ -26,6 +26,8 @@ import {
   GraduationCap,
   CodeXml,
   Ellipsis,
+  Users,
+  Copy,
   Info,
   Check,
   CircleCheck,
@@ -59,6 +61,7 @@ import {
   type Kind,
 } from "./model";
 import { seed } from "./seed";
+import { connectTeam, newTeamKey, rememberTeam, teamURL, type SharedNotebook } from "./team";
 import { readNotebook, saveToNotebook } from "./browser-store";
 
 async function readServer(id?: string): Promise<Entry[]> {
@@ -161,6 +164,7 @@ const tone = (s: string) =>
         ? "orange"
         : "gray";
 type Popup =
+  | "share"
   | "project"
   | "search"
   | "mentor"
@@ -406,13 +410,20 @@ function download(entries: Entry[], md: boolean) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-export default function Lab({ initial, notebook }: {
+export default function Lab({ initial, notebook, shared, teamKey, onCreate, inviteReady }: {
   initial: Entry[];
   notebook?: IDBDatabase;
+  shared?: SharedNotebook;
+  teamKey?: string;
+  onCreate?: (key: string) => void;
+  inviteReady?: boolean;
 }) {
-  const read = (key?: string) => notebook ? readNotebook(notebook, key) : readServer(key);
+  const [online, setOnline] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [manualLink, setManualLink] = useState(false);
+  const read = (key?: string) => shared ? shared.read(key) : notebook ? readNotebook(notebook, key) : readServer(key);
   const [entries, setEntries] = useState(initial),
-    [popup, setPopup] = useState<Popup>("none");
+    [popup, setPopup] = useState<Popup>(inviteReady ? "share" : "none");
   const [semester, setSemester] = useState(semesterOptions[0]);
   const [view, setView] = useState<View>("milestone");
   const [compare, setCompare] = useState(false);
@@ -464,6 +475,10 @@ export default function Lab({ initial, notebook }: {
     setError("");
     setConfirm("");
     if (p === "search") setQuery("");
+    if (p === "share") {
+      setCopied(false);
+      setManualLink(false);
+    }
   }
   function close() {
     if (saving) return;
@@ -520,6 +535,8 @@ export default function Lab({ initial, notebook }: {
   async function refresh() {
     try {
       const fresh = await read();
+      setOnline(true);
+      if (!fresh.length) return;
       setEntries((old) => {
         const merged = new Map(old.map((e) => [e.id, e]));
         for (const e of fresh)
@@ -527,12 +544,52 @@ export default function Lab({ initial, notebook }: {
             merged.set(e.id, e);
         return Array.from(merged.values());
       });
-    } catch {}
+    } catch {
+      if (shared) setOnline(false);
+    }
   }
   useEffect(() => {
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+    const sync = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const interval = shared ? window.setInterval(sync, 5000) : undefined;
+    window.addEventListener("focus", sync);
+    window.addEventListener("online", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("online", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [shared]);
+
+  async function createWorkspace() {
+    if (!notebook || shared || saving || !onCreate) return;
+    setSaving(true);
+    setError("");
+    try {
+      const key = newTeamKey();
+      const connection = await connectTeam(key);
+      await connection.create(await readNotebook(notebook));
+      rememberTeam(key);
+      onCreate(key);
+    } catch (err) {
+      setError("Couldn’t create the team workspace. Your local copy is unchanged. " +
+        (err instanceof Error ? err.message : "Try again."));
+      setSaving(false);
+    }
+  }
+
+  async function copyInvite() {
+    if (!teamKey) return;
+    try {
+      await navigator.clipboard.writeText(teamURL(teamKey));
+      setCopied(true);
+    } catch {
+      setManualLink(true);
+    }
+  }
   async function save(next: Entry, keep = false) {
     if (saving) return;
     setSaving(true);
@@ -545,16 +602,17 @@ export default function Lab({ initial, notebook }: {
     };
     if (first) setDraft(update);
     try {
-      const data = notebook
+      const data = shared ? await shared.save(update) : notebook
         ? await saveToNotebook(notebook, update)
         : await saveToServer(update);
       if (!data) {
         await refresh();
         throw Error("A newer revision exists. Copy any unsaved text, then reopen the latest entry.");
       }
+      setOnline(true);
       setEntries((arr) =>
         arr.some((v) => v.id === data.id)
-          ? arr.map((v) => (v.id === data.id ? data : v))
+          ? arr.map((v) => (v.id === data.id && v.version <= data.version ? data : v))
           : [...arr, data],
       );
       setId(data.id);
@@ -1112,6 +1170,7 @@ export default function Lab({ initial, notebook }: {
         ? names[item.kind]
         : (
             {
+              share: "Team workspace",
               project: "Project details",
               mentor: "Faculty mentor",
               search: "Search workspace",
@@ -1157,6 +1216,44 @@ export default function Lab({ initial, notebook }: {
               </button>
             );
           })}
+        </div>
+      );
+    }
+    if (popup === "share") {
+      return (
+        <div className="pad detail sharePanel">
+          {shared && teamKey ? (
+            <>
+              <h3>{online ? "Team sync is on" : "Reconnecting to your team…"}</h3>
+              <p>Send this private link to Harsh once. Open it on another device to see the same tasks, materials, notes and project details.</p>
+              <p className="muted">Anyone with the link can read and edit this workspace. Keep a private copy and never post it on GitHub.</p>
+              <button className="btn bluebtn" onClick={copyInvite}>
+                {copied ? <Check /> : <Copy />}{copied ? "Link copied" : "Copy team link"}
+              </button>
+              {manualLink && (
+                <label className="field">Select and copy the private link
+                  <input readOnly value={teamURL(teamKey)} onFocus={e => e.target.select()} />
+                </label>
+              )}
+              <details>
+                <summary>Leave on this device</summary>
+                <p>Save your link first. Leaving reopens your separate local copy. Other team members keep access.</p>
+                <button className="btn" onClick={() => { rememberTeam(""); location.reload(); }}>
+                  Return to local copy
+                </button>
+              </details>
+            </>
+          ) : (
+            <>
+              <h3>Work together on both PCs</h3>
+              <p>Create a shared copy of this tracker, including current and archived entries. Earlier revisions stay in your local copy.</p>
+              <button className="btn bluebtn" onClick={createWorkspace} disabled={saving}>
+                <Users />{saving ? "Creating…" : "Create team workspace"}
+              </button>
+              <p className="muted">Already have an invite? Open that link instead. You only need one workspace for both people.</p>
+            </>
+          )}
+          {error && <div role="alert">{error}</div>}
         </div>
       );
     }
@@ -1338,7 +1435,7 @@ export default function Lab({ initial, notebook }: {
             Download a snapshot of all {entries.length} entries, including
             current notes and archived items. Earlier revisions stay in BTP Lab.
           </p>
-          {notebook && <p>Changes stay in this browser. Export a backup before clearing site data or changing devices.</p>}
+          {notebook && !shared && <p>Changes stay in this browser. Export a backup before clearing site data or changing devices.</p>}
           <button className="export" onClick={() => download(entries, true)}>
             <FileText />
             <span>
@@ -1393,6 +1490,12 @@ export default function Lab({ initial, notebook }: {
               <span>Search</span>
               <kbd>Ctrl K</kbd>
             </button>
+            {notebook && (
+              <button className="btn teamButton" onClick={() => open("share")}
+                aria-label={shared ? "Team workspace" : "Share workspace"}>
+                <Users size={17} />{shared ? "Team" : "Share"}
+              </button>
+            )}
             <ThemeToggle />
             <div ref={menuRef} className="newmenu">
               <button
@@ -1510,7 +1613,16 @@ export default function Lab({ initial, notebook }: {
             </div>
           </section>
         )}
-        {notebook && <footer className="saveLocation">Saved in this browser only</footer>}
+        {notebook && (
+          <footer className="saveLocation">
+            <button onClick={() => open("share")} className="syncState">
+              {shared ? (
+                <><i className={online ? "connected" : "offline"} />
+                  {online ? "Team sync on" : "Connection lost · Retrying…"}</>
+              ) : "Local copy · Share with Harsh"}
+            </button>
+          </footer>
+        )}
       </main>
       {dialogTitle && (
         <Modal
@@ -1534,8 +1646,8 @@ export default function Lab({ initial, notebook }: {
             </>
           ) : (
             <>
-              {notebook ? <CircleCheck size={18} /> : <CloudCheck size={18} />}
-              {toast}{notebook && " in this browser"}
+              {notebook && !shared ? <CircleCheck size={18} /> : <CloudCheck size={18} />}
+              {toast}{shared ? " for the team" : notebook ? " in this browser" : ""}
             </>
           )}
         </div>

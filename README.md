@@ -4,7 +4,15 @@ A B.Tech. research workspace for investigating how faults in FPGA inference hard
 
 [Open the tracker on Vercel](https://fault-resilient-deep-learning-accel.vercel.app/)
 
-The public tracker saves your entries and their revisions in this browser using IndexedDB. Other devices, browser profiles and the separate private workspace have independent data. Anyone using the same browser profile can see its notes. Use Export for backups before clearing site data.
+## Sharing the tracker
+
+1. On the PC with your current work, choose **Share → Create team workspace** once. The tracker copies current and archived records. Prior revisions stay in the original local notebook.
+2. Choose **Copy team link** and send it privately to your teammate. They should open that link and select **Join workspace**. Do not create two workspaces.
+3. Use the same link on any additional device. A connected browser remembers its workspace. Active pages check for changes every five seconds and when they regain focus. Editing the same record from an older version prompts you to reopen the latest version.
+
+Anyone with the link can view or edit your team data. Never post it in GitHub or a public chat. Save the link securely before clearing browser storage. Use **Team → Leave on this device** to reopen the separate local notebook. Leaving a device does not revoke its old link. A joining browser’s local entries remain separate. Theme and semester selection are device preferences.
+
+The page encrypts entries with Web Crypto before sending them to the sync service. The team secret is in a URL fragment and browser storage. Only the derived access token, entry IDs, version numbers and encrypted contents are sent to the service. No GitHub access token is needed. Keep repository write access limited to trusted maintainers since they can publish changes to the frontend.
 
 ## Project status
 
@@ -24,7 +32,7 @@ The [workspace source](./workspace) includes a local development guide, the star
 
 Use the repository root as the Vercel project directory. Run `npm ci` and `npm run build` to produce the static site in `dist/`. Serve it locally with `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist` and open http://127.0.0.1:8080/.
 
-The browser entry point shares the tracker UI and starter content with the [Worker version](./workspace). Its local database requires no hosted credentials. The Worker version has a separate setup for authenticated storage.
+The browser entry point shares the UI and starter content with the [Worker version](./workspace). Local mode uses IndexedDB. Team sync uses the Vercel rewrite for `/api/team` to a separately deployed D1 service. A plain local static server only supports local mode.
 
 ## Proposed study
 

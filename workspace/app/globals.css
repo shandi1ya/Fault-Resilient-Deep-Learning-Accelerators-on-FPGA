@@ -1382,3 +1382,27 @@ main { padding-block: 24px 42px; }
   .taskProgress, .collectionBar, .listpad { padding-inline: 11px; }
   .taskProgress { gap: 8px; }
 }
+
+.teamButton { padding-inline: 12px; color: var(--blueText); }
+.syncState { min-height: 32px; font-size: 0.86rem; }
+.syncState:hover { color: var(--blueText); }
+.syncState i { width: 8px; height: 8px; border-radius: 50%; }
+.connected { background: #27b886; }
+.offline { background: #e89847; }
+.sharePanel .muted { margin-top: 17px; }
+.sharePanel details, .sharePanel .field { margin: 24px 0 0; }
+.sharePanel .field input { font-family: monospace; font-size: 0.84rem; }
+.teamActions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.signin p { max-width: 490px; margin-inline: auto; }
+@media (max-width: 460px) {
+  .teamButton { padding: 0 9px; height: 34px; font-size: 0.85rem; gap: 6px; }
+  .right { gap: 3px; }
+  .more, .themeToggle, .launchsearch { width: 31px; }
+}
+@media (max-width: 360px) {
+  .teamButton svg { display: none; }
+  .brand strong { font-size: 1.02rem; white-space: nowrap; }
+  .brand img { width: 24px; height: 24px; }
+  .brand a { gap: 6px; }
+  .topbar { gap: 4px; padding-inline: 10px; }
+}
