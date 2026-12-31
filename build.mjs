@@ -27,6 +27,13 @@ await writeFile("dist/index.html", `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    try {
+      document.documentElement.dataset.theme =
+        localStorage.getItem("btp-theme") === "light" ? "light" : "dark";
+    } catch {}
+  </script>
   <title>BTP Lab · FPGA Research Workspace</title>
   <meta name="description" content="Track milestones, materials and decisions for the fault-resilient FPGA accelerator project.">
   <link rel="icon" href="/favicon.svg">

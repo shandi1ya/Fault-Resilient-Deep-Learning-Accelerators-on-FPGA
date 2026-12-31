@@ -9,6 +9,8 @@ import {
 } from "react";
 import {
   LayoutGrid,
+  Moon,
+  Sun,
   BookOpen,
   LibraryBig,
   Lightbulb,
@@ -89,6 +91,43 @@ const icons: Record<Section, LucideIcon> = {
   milestone: Route,
   question: MessageCircleQuestion,
 };
+const team = [
+  { name: "Amritanshu Kumar Shandilya", roll: "24uec028", initials: "AS" },
+  { name: "Harsh Motwani", roll: "24uec041", initials: "HM" },
+];
+
+function ThemeToggle() {
+  const [light, setLight] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("btp-theme") === "light";
+      document.documentElement.dataset.theme = saved ? "light" : "dark";
+      setLight(saved);
+    } catch {
+      // The default theme works when browser storage is restricted.
+    }
+  }, []);
+
+  function toggle() {
+    const theme = light ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    setLight(!light);
+    try {
+      localStorage.setItem("btp-theme", theme);
+    } catch {
+      // Keep the selected theme for this session.
+    }
+  }
+
+  const label = light ? "Switch to dark mode" : "Switch to light mode";
+  return (
+    <button className="themeToggle" aria-label={label} title={label} onClick={toggle}>
+      {light ? <Moon size={19} /> : <Sun size={20} />}
+    </button>
+  );
+}
+
 const semesterOptions = ["Semester 6", "Semester 7"];
 const repo =
   "https://github.com/shandi1ya/Fault-Resilient-Deep-Learning-Accelerators-on-FPGA";
@@ -1282,6 +1321,7 @@ export default function Lab({ initial, notebook }: {
               <span>Search workspace</span>
               <kbd>Ctrl K</kbd>
             </button>
+            <ThemeToggle />
             <div ref={menuRef} className="newmenu">
               <button
                 className="btn bluebtn addbtn"
@@ -1335,6 +1375,17 @@ export default function Lab({ initial, notebook }: {
                 Semesters 6 & 7
               </span>
             </div>
+            <ul className="team" aria-label="Project team">
+              {team.map(({ name, roll, initials }) => (
+                <li key={roll}>
+                  <span aria-hidden="true" className="monogram">{initials}</span>
+                  <div>
+                    <strong>{name}</strong>
+                    <small>{roll}</small>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
         <div className="dashboard">
