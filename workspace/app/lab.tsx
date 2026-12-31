@@ -587,6 +587,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
       await navigator.clipboard.writeText(teamURL(teamKey));
       setCopied(true);
     } catch {
+      setCopied(false);
       setManualLink(true);
     }
   }
@@ -1229,6 +1230,9 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
               <p className="muted">Anyone with the link can read and edit this workspace. Keep a private copy and never post it on GitHub.</p>
               <button className="btn bluebtn" onClick={copyInvite}>
                 {copied ? <Check /> : <Copy />}{copied ? "Link copied" : "Copy team link"}
+              </button>
+              <button className="btn" aria-expanded={manualLink} onClick={() => setManualLink(show => !show)}>
+                {manualLink ? "Hide private link" : "Show private link"}
               </button>
               {manualLink && (
                 <label className="field">Select and copy the private link
