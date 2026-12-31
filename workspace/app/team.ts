@@ -98,11 +98,10 @@ export async function connectTeam(secret: string) {
       body: JSON.stringify({op, token, ...args}),
       signal: AbortSignal.timeout(15000),
     });
-    let result = await request(false);
-    // A proxy can return HTML before reaching the API. Only retry gateway failures.
-    if([502,503,504].includes(result.status)&&!result.headers.get("content-type")?.includes("application/json")){
-      result=await request(true).catch(()=>result);
-    }
+    // The production origin is explicitly allowed by the sync service.
+    // Keep the same-origin route for clients without a direct connection.
+    const production=typeof location!=="undefined"&&location.origin==="https://fault-resilient-deep-learning-accel.vercel.app";
+    const result=production ? await request(true).catch(()=>request(false)) : await request(false);
     if (result.status === 409 && op === "write") return null;
     if (result.status === 404) throw Error(op==="file" ? "Attachment missing." : "Team link invalid or replaced. Ask for the latest link.");
     if (result.status === 413) throw Error("Upload or team storage limit reached. Save a backup.");

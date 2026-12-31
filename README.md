@@ -32,7 +32,7 @@ The [workspace source](./workspace) includes a local development guide, the star
 
 Use the repository root as the Vercel project directory. Run `npm ci` and `npm run build` to produce the static site in `dist/`. Serve it locally with `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist` and open http://127.0.0.1:8080/.
 
-The browser entry point shares the UI and starter content with the [Worker version](./workspace). Local mode uses IndexedDB. Team sync uses the Vercel rewrite for `/api/team` to a separately deployed D1 service. A plain local static server only supports local mode.
+The browser entry point shares the UI and starter content with the [Worker version](./workspace). Local mode uses IndexedDB. Team sync uses a separately deployed D1 service. The production site connects directly with CORS and keeps a Vercel rewrite for `/api/team` as a network fallback. A plain local static server only supports local mode.
 
 ## Proposed study
 
