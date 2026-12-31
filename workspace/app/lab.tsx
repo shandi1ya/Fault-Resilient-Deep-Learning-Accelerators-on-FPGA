@@ -25,7 +25,8 @@ import {
   Plus,
   GraduationCap,
   CodeXml,
-  CalendarDays,
+  Ellipsis,
+  Info,
   Check,
   CircleCheck,
   FileText,
@@ -37,7 +38,6 @@ import {
   Archive,
   NotebookPen,
   CloudCheck,
-  Layers,
   RotateCcw,
   FolderOpen,
   ClipboardList,
@@ -128,6 +128,13 @@ function ThemeToggle() {
   );
 }
 
+const views = [
+  { name: "Tasks", kind: "milestone", icon: ClipboardList },
+  { name: "Materials", kind: "paper", icon: FolderOpen },
+  { name: "Notes", kind: "note", icon: NotebookPen },
+] as const;
+type View = (typeof views)[number]["kind"];
+
 const semesterOptions = ["Semester 6", "Semester 7"];
 const repo =
   "https://github.com/shandi1ya/Fault-Resilient-Deep-Learning-Accelerators-on-FPGA";
@@ -154,7 +161,7 @@ const tone = (s: string) =>
         ? "orange"
         : "gray";
 type Popup =
-  | "new"
+  | "project"
   | "search"
   | "mentor"
   | "detail"
@@ -402,10 +409,23 @@ export default function Lab({ initial, notebook }: {
   const [entries, setEntries] = useState(initial),
     [popup, setPopup] = useState<Popup>("none");
   const [semester, setSemester] = useState(semesterOptions[0]);
-  const [showAll, setShowAll] = useState(false),
-    [expandNotes, setExpandNotes] = useState(false),
-    [compare, setCompare] = useState(false);
-  const [logType, setLogType] = useState("All notes");
+  const [view, setView] = useState<View>("milestone");
+  const [compare, setCompare] = useState(false);
+  useEffect(() => {
+    try {
+      const last = localStorage.getItem("btp-semester");
+      if (last && semesterOptions.includes(last)) setSemester(last);
+    } catch {}
+  }, []);
+  function selectSemester(value: string) {
+    setSemester(value);
+    try { localStorage.setItem("btp-semester", value); } catch {}
+  }
+  function switchView(next: View) {
+    setView(next);
+    setCompare(false);
+    setChosen([]);
+  }
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string[]>([]),
     [id, setId] = useState(""),
@@ -426,7 +446,6 @@ export default function Lab({ initial, notebook }: {
   const milestones = group("milestone"),
     papers = group("paper"),
     questions = group("question").filter((e) => e.status !== "Resolved");
-  const done = milestones.filter((e) => e.status === "Completed").length;
   const selected = chosen
     .map((c) => papers.find((e) => e.id === c))
     .filter((v): v is Entry => !!v);
@@ -536,9 +555,9 @@ export default function Lab({ initial, notebook }: {
       setId(data.id);
       setDirty(false);
       if (data.archived) setChosen((old) => old.filter((v) => v !== data.id));
-      if (data.kind === "milestone") setSemester(data.fields.semester);
-      if (data.kind === "paper" && first) setShowAll(true);
-      if (first) setLogType("All notes");
+      if (data.kind === "milestone") selectSemester(data.fields.semester);
+      if (first && data.kind === "paper") switchView("paper");
+      if (first && logKinds.includes(data.kind)) switchView("note");
       if (keep && !data.archived && data.kind !== "context") open("detail");
       else open("none");
       tell(
@@ -599,7 +618,9 @@ export default function Lab({ initial, notebook }: {
             {e.title}
             {e.fields.date && <small>{fmt(e.fields.date)}</small>}
           </span>
-          <Pill status={e.status} />
+          {(e.status === "In progress" || e.status === "Blocked") &&
+            <Pill status={e.status} />}
+          <ChevronRight className="rowchev" size={16} />
         </button>
       </div>
     );
@@ -632,15 +653,23 @@ export default function Lab({ initial, notebook }: {
             <span>{e.title}</span>
             <small>
               {isPaper
-                ? summary(e) || e.status
+                ? summary(e) || e.fields.url || e.status
                 : short
-                  ? names[e.kind] + (e.kind === "note" ? "" : " · " + e.status)
+                  ? e.kind === "note" ? fmt(e.updated) : names[e.kind] + " · " + e.status
                   : ""}
             </small>
           </span>
           {!short && <Pill status={e.status} />}
-          <ChevronRight size={16} className="rowchev" />
+          {(!isPaper || !short || !safeURL(e.fields.url)) && (
+            <ChevronRight size={16} className="rowchev" />
+          )}
         </button>
+        {isPaper && short && safeURL(e.fields.url) && (
+          <a className="iconbtn" href={safeURL(e.fields.url)} title="Open source"
+            aria-label={"Open source for " + e.title} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={17} />
+          </a>
+        )}
       </div>
     );
   }
@@ -655,18 +684,11 @@ export default function Lab({ initial, notebook }: {
     "gap",
     "experiment",
   ];
-  const logs = ordered(
-    active.filter(
-      (e) =>
-        logKinds.includes(e.kind) &&
-        (logType === "All notes" || names[e.kind] === logType),
-    ),
-  );
+  const logs = ordered(active.filter((e) => logKinds.includes(e.kind)));
+  const personal = logs.filter((e) => e.version > 0);
+  const suggestions = logs.filter((e) => !e.version);
   const tasks = milestones.filter((e) => e.fields.semester === semester);
   const completed = tasks.filter((t) => t.status === "Completed").length;
-  const percentage = tasks.length
-    ? Math.round((completed / tasks.length) * 100)
-    : 0;
   const editableLog = logKinds.includes(draft.kind);
   function editor() {
     function change(update: Partial<Entry>) {
@@ -680,58 +702,46 @@ export default function Lab({ initial, notebook }: {
       ev.preventDefault();
       if (draft.kind === "context" && !draft.fields.notes.trim())
         return setError("Write a short summary before saving.");
-      if (!draft.title.trim())
-        return setError("Add a title to save this entry.");
-      if (draft.fields.url && !safeURL(draft.fields.url))
-        return setError("Use an http or https link.");
-      void save(draft, false);
+      const url = draft.fields.url?.trim();
+      if (url && !safeURL(url)) return setError("Use an http or https link.");
+      let title = draft.title.trim();
+      if (!title && draft.kind === "note") {
+        title = draft.fields.notes?.trim().split("\n")[0].slice(0, 85) || "";
+        if (!title) return setError("Write a note or give it a title.");
+      }
+      if (!title && draft.kind === "paper") {
+        if (!url) return setError("Paste a link or enter a material title.");
+        title = new URL(url).hostname.replace(/^www\./, "");
+      }
+      if (!title) return setError("Add a title to save this entry.");
+      void save({ ...draft, title }, false);
     }
     return (
       <form onSubmit={submit}>
         <div className="pad editor">
-          {!draft.id && editableLog && (
-            <label className="field">
-              Type
-              <Select
-                label="Type"
-                value={names[draft.kind]}
-                options={logKinds.map((k) => names[k])}
-                onChange={(n) => {
-                  const kind = logKinds.find((k) => names[k] === n)!;
-                  const entry = empty(kind);
-                  setDraft({
-                    ...entry,
-                    title: draft.title,
-                    fields: {
-                      ...entry.fields,
-                      notes: draft.fields.notes || "",
-                      url: draft.fields.url || "",
-                      related: draft.fields.related || "",
-                    },
-                  });
-                  setDirty(true);
-                }}
-              />
-            </label>
-          )}
-          {draft.kind !== "context" && (
-            <label className="field">
-              {draft.kind === "question" ? "Question" : "Title"}
-              <input
-                autoFocus
-                required
-                value={draft.title}
-                maxLength={360}
-                onChange={(e) => change({ title: e.target.value })}
-                placeholder={
-                  draft.kind === "question"
-                    ? "What do you need to clarify?"
-                    : "Give this entry a clear title"
-                }
-              />
-            </label>
-          )}
-          {draft.kind !== "context" && draft.kind !== "note" && (
+          {(() => {
+            const titleField = (
+              <label className="field">
+                {draft.kind === "question" ? "Question" : draft.kind === "milestone" ? "Task" :
+                  draft.kind === "paper" || draft.kind === "note" ? "Title (optional)" : "Title"}
+                <input
+                  autoFocus={draft.kind !== "note" && draft.kind !== "paper"}
+                  required={draft.kind !== "note" && draft.kind !== "paper"}
+                  value={draft.title}
+                  maxLength={360}
+                  onChange={(e) => change({ title: e.target.value })}
+                  placeholder={
+                    draft.kind === "question"
+                      ? "What do you need to clarify?"
+                      : draft.kind === "milestone" ? "What needs to be done?"
+                      : draft.kind === "paper" ? "Paper or resource name"
+                      : draft.kind === "note" ? "Defaults to the first line"
+                      : "Give this entry a clear title"
+                  }
+                />
+              </label>
+            );
+            const statusField = draft.kind !== "context" && draft.kind !== "note" && (
             <label className="field">
               Status
               <Select
@@ -741,13 +751,12 @@ export default function Lab({ initial, notebook }: {
                 onChange={(s) => change({ status: s })}
               />
             </label>
-          )}
-          {(() => {
+            );
             const pick = {
-              milestone: ["semester", "notes"],
-              paper: ["url", "notes"],
+              milestone: draft.id ? ["semester", "date", "notes"] : [],
+              paper: draft.id ? ["url", "notes"] : ["url"],
               context: ["notes"],
-              note: ["notes", "url"],
+              note: ["notes"],
               question: ["notes", "answer"],
               gap: ["notes"],
               experiment: ["notes", "results"],
@@ -767,6 +776,7 @@ export default function Lab({ initial, notebook }: {
                   {label}
                   {type === "long" ? (
                     <textarea
+                      autoFocus={draft.kind === "note" || draft.kind === "context"}
                       placeholder={hint}
                       maxLength={18000}
                       rows={key === "notes" ? 5 : 3}
@@ -808,6 +818,7 @@ export default function Lab({ initial, notebook }: {
                     />
                   ) : (
                     <input
+                      autoFocus={draft.kind === "paper" && key === "url"}
                       type={type || "text"}
                       placeholder={hint}
                       maxLength={18000}
@@ -821,16 +832,45 @@ export default function Lab({ initial, notebook }: {
             const rest = fields[draft.kind].filter(([key]) => !plain(key));
             return (
               <>
+                {draft.kind !== "context" && draft.kind !== "note" &&
+                  (draft.kind !== "paper" || draft.id) && titleField}
+                {draft.id && statusField}
                 {pick.map((key) =>
                   renderField(fields[draft.kind].find((f) => f[0] === key)!),
                 )}
+                {draft.kind === "paper" && !draft.id && titleField}
                 {rest.length > 0 && (
                   <details className="additional">
-                    <summary>
-                      {draft.kind === "paper"
-                        ? "Citation & comparison details"
-                        : "More details"}
-                    </summary>
+                    <summary>More options</summary>
+                    {draft.kind === "note" && titleField}
+                    {!draft.id && editableLog && (
+                      <label className="field">
+                        Type
+                        <Select
+                          label="Type"
+                          value={names[draft.kind]}
+                          options={logKinds.map((k) => names[k])}
+                          onChange={(n) => {
+                            const kind = logKinds.find((k) => names[k] === n)!;
+                            const entry = empty(kind);
+                            setDraft({
+                              ...entry,
+                              title: draft.title,
+                              fields: {
+                                ...entry.fields,
+                                ...Object.fromEntries(Object.entries(draft.fields).filter(([key]) =>
+                                  fields[kind].some(([name]) => name === key))),
+                                notes: draft.fields.notes || "",
+                                url: draft.fields.url || "",
+                                related: draft.fields.related || "",
+                              },
+                            });
+                            setDirty(true);
+                          }}
+                        />
+                      </label>
+                    )}
+                    {!draft.id && statusField}
                     {rest.map(renderField)}
                   </details>
                 )}
@@ -1064,11 +1104,13 @@ export default function Lab({ initial, notebook }: {
   }
   const dialogTitle =
     popup === "edit"
-      ? (id ? "Edit " : "New ") + names[draft.kind].toLowerCase()
+      ? !id && draft.kind === "milestone" ? "Add task · " + draft.fields.semester
+        : (id ? "Edit " : "New ") + names[draft.kind].toLowerCase()
       : popup === "detail" && item
         ? names[item.kind]
         : (
             {
+              project: "Project details",
               mentor: "Faculty mentor",
               search: "Search workspace",
               export: "Export workspace",
@@ -1097,6 +1139,7 @@ export default function Lab({ initial, notebook }: {
           <h3 className="pretitle">
             {query ? found.length + " matching entries" : "Entries"}
           </h3>
+          {!found.length && <p className="muted">Try another title or keyword.</p>}
           {ordered(found).map((e) => {
             const I = icons[e.kind];
             return (
@@ -1116,6 +1159,34 @@ export default function Lab({ initial, notebook }: {
         </div>
       );
     }
+    if (popup === "project")
+      return (
+        <div className="pad detail">
+          <h3>Project context</h3>
+          <p className="brief">{context?.fields.notes}</p>
+          {context && (
+            <button className="link" onClick={() => startEdit(context)}>
+              <Pencil size={15} /> Edit context
+            </button>
+          )}
+          <div className="block">
+            <h3>Faculty mentor</h3>
+            <button className="link" onClick={() => open("mentor")}>
+              <GraduationCap size={17} /> Prof. Kusum Lata <ChevronRight size={15} />
+            </button>
+          </div>
+          <div className="block">
+            <h3>Implementation</h3>
+            Verilog · FPGA · Semesters 6 &amp; 7
+          </div>
+          <div className="sourcelinks">
+            <button className="link" onClick={() => open("guide")}>
+              <BookOpen size={16} /> Prerequisites
+            </button>
+            <Source url={repo}>GitHub repo</Source>
+          </div>
+        </div>
+      );
     if (popup === "mentor")
       return (
         <div className="pad detail">
@@ -1318,34 +1389,25 @@ export default function Lab({ initial, notebook }: {
               onClick={() => open("search")}
             >
               <Search />
-              <span>Search workspace</span>
+              <span>Search</span>
               <kbd>Ctrl K</kbd>
             </button>
             <ThemeToggle />
             <div ref={menuRef} className="newmenu">
               <button
-                className="btn bluebtn addbtn"
+                className="iconbtn more"
+                aria-label="More options"
+                title="More options"
                 aria-expanded={popup === "menu"}
                 onClick={() => open(popup === "menu" ? "none" : "menu")}
               >
-                <Plus />
-                Add entry
-                <ChevronDown />
+                <Ellipsis size={21} />
               </button>
               {popup === "menu" && (
                 <div className="menu">
-                  <button onClick={() => create("milestone")}>
-                    <CircleCheck />
-                    Task
-                  </button>
-                  <button onClick={() => create("note")}>
-                    <NotebookPen />
-                    Note
-                  </button>
-                  <button onClick={() => create("paper")}>
-                    <FileText />
-                    Material
-                  </button>
+                  <button onClick={() => open("guide")}><BookOpen />Prerequisites</button>
+                  <button onClick={() => open("archive")}><Archive />Archive</button>
+                  <button onClick={() => open("export")}><Download />Export</button>
                 </div>
               )}
             </div>
@@ -1356,25 +1418,7 @@ export default function Lab({ initial, notebook }: {
         <section className="hero">
           <div className="art" aria-hidden="true" />
           <div className="heroText">
-            <div className="eyebrow">
-              <i />
-              B.Tech Project
-            </div>
             <h1>{project}</h1>
-            <div className="heroMeta">
-              <button onClick={() => open("mentor")}>
-                <GraduationCap />
-                Prof. Kusum Lata
-              </button>
-              <span>
-                <CodeXml />
-                Verilog
-              </span>
-              <span>
-                <CalendarDays />
-                Semesters 6 & 7
-              </span>
-            </div>
             <ul className="team" aria-label="Project team">
               {team.map(({ name, roll, initials }) => (
                 <li key={roll}>
@@ -1386,193 +1430,86 @@ export default function Lab({ initial, notebook }: {
                 </li>
               ))}
             </ul>
+            <button className="link projectInfo" onClick={() => open("project")}>
+              <Info size={16} /> Project details
+            </button>
           </div>
         </section>
-        <div className="dashboard">
-          <div className="stack">
-            <section className="card tasks">
-              <div className="cardhead">
-                <h2>
-                  <ClipboardList />
-                  Workflow
-                </h2>
-                <Select
-                  label="Select semester"
-                  value={semester}
-                  options={semesterOptions}
-                  onChange={setSemester}
-                />
-              </div>
-              <div className="meter">
-                <div className="inline">
-                  <span>
-                    {completed} of {tasks.length} tasks completed
-                  </span>
-                  <b>{percentage}%</b>
-                </div>
-                <progress
-                  aria-label={semester + " progress"}
-                  max={tasks.length || 1}
-                  value={completed}
-                />
-              </div>
-              <div className="listpad">{tasks.map((e) => milestoneRow(e))}</div>
-              <div className="cardfooter">
-                <button className="link" onClick={() => create("milestone")}>
-                  <Plus size={16} />
-                  Add task
-                </button>
-                <button className="link soft" onClick={() => open("guide")}>
-                  <BookOpen size={16} />
-                  Prerequisites
-                </button>
-              </div>
-            </section>
-            <section className="card notes">
-              <div className="cardhead">
-                <h2>
-                  <NotebookPen />
-                  Notes
-                </h2>
-                <Select
-                  label="Filter notes"
-                  options={["All notes", ...logKinds.map((k) => names[k])]}
-                  value={logType}
-                  onChange={(t) => {
-                    setLogType(t);
-                    setExpandNotes(false);
-                  }}
-                />
-              </div>
-              <div className="listpad">
-                {logs.slice(0, expandNotes ? undefined : 3).map((e) => (
-                  <Row key={e.id} e={e} short />
-                ))}
-                {!logs.length && <p className="muted">No notes here yet.</p>}
-              </div>
-              <div className="cardfooter">
-                <button
-                  className="link"
-                  onClick={() =>
-                    create(logKinds.find((k) => names[k] === logType) || "note")
-                  }
-                >
-                  <Plus size={16} />
-                  Add note
-                </button>
-                {logs.length > 3 && (
-                  <button
-                    className="link soft"
-                    onClick={() => setExpandNotes(!expandNotes)}
-                  >
-                    {expandNotes
-                      ? "Show less"
-                      : "View all (" + logs.length + ")"}
-                  </button>
-                )}
-              </div>
-            </section>
-          </div>
-          <div className="stack">
-            {context && (
-              <section className="card context">
-                <div className="cardhead">
-                  <h2>
-                    <Layers />
-                    Project context
-                  </h2>
-                  <button
-                    className="iconbtn"
-                    title="Edit project context"
-                    aria-label="Edit project context"
-                    onClick={() => startEdit(context)}
-                  >
-                    <Pencil />
-                  </button>
-                </div>
-                <p>{context.fields.notes || "Add a short project summary."}</p>
-                <div className="ctxlinks">
-                  <button className="link" onClick={() => open("mentor")}>
-                    <GraduationCap size={17} />
-                    Mentor details
-                  </button>
-                  <Source url={repo}>GitHub repo</Source>
-                </div>
-              </section>
-            )}
-            <section className="card materials">
-              <div className="cardhead">
-                <h2>
-                  <FolderOpen />
-                  Materials <small>{papers.length}</small>
-                </h2>
-                <button
-                  className="iconbtn"
-                  title="Add material"
-                  aria-label="Add material"
-                  onClick={() => create("paper")}
-                >
-                  <Plus />
-                </button>
-              </div>
-              {compare && (
-                <div className="inline selection">
-                  <span>Select 2 or 3 papers</span>
-                  <button
-                    disabled={selected.length < 2}
-                    className="btn bluebtn"
-                    onClick={() => open("compare")}
-                  >
-                    Compare ({selected.length})
-                  </button>
-                </div>
-              )}
-              <div className="listpad">
-                {ordered(papers)
-                  .slice(0, showAll || compare ? undefined : 3)
-                  .map((e) => (
-                    <Row key={e.id} e={e} short />
-                  ))}
-                {!papers.length && (
-                  <p className="muted">Add a paper or reference link.</p>
-                )}
-              </div>
-              <div className="cardfooter">
-                {papers.length > 3 && !compare && (
-                  <button className="link" onClick={() => setShowAll(!showAll)}>
-                    {showAll ? "Show less" : "View all materials"}
-                  </button>
-                )}
-                {papers.length >= 2 && (
-                  <button
-                    className="link soft"
-                    onClick={() => {
-                      setCompare(!compare);
-                      setChosen([]);
-                    }}
-                  >
-                    <GitCompare size={16} />
-                    {compare ? "Cancel comparison" : "Compare"}
-                  </button>
-                )}
-              </div>
-            </section>
-          </div>
+
+        <div className="viewBar">
+          <nav aria-label="Tracker views">
+            {views.map(({ name, kind, icon: Icon }) => (
+              <button key={kind} aria-pressed={view === kind} onClick={() => switchView(kind)}>
+                <Icon size={18} />{name}
+              </button>
+            ))}
+          </nav>
+          <button className="btn bluebtn addCurrent"
+            aria-label={"Add " + names[view].toLowerCase()}
+            onClick={() => create(view)}>
+            <Plus size={18} /> Add<span>{names[view].toLowerCase()}</span>
+          </button>
         </div>
-        <footer className="foot">
-          <span>
-            {done} / {milestones.length} tasks complete across both semesters
-            {notebook && " · Saved in this browser only"}
-          </span>
-          <button className="link soft" onClick={() => open("archive")}>
-            <Archive size={15} />
-            Archive
-          </button>
-          <button className="link soft" onClick={() => open("export")}>
-            <Download size={15} />
-            Export
-          </button>
-        </footer>
+
+        {view === "milestone" && (
+          <section className="card tasks" aria-label="Tasks">
+            <div className="taskProgress">
+              <Select label="Select semester" value={semester} options={semesterOptions}
+                onChange={selectSemester} />
+              <progress aria-label={semester + " progress"} max={tasks.length || 1} value={completed} />
+              <span>{completed} of {tasks.length} done</span>
+            </div>
+            <div className="listpad">
+              {tasks.map(milestoneRow)}
+              {!tasks.length && <p className="empty">No tasks for {semester} yet.</p>}
+            </div>
+          </section>
+        )}
+
+        {view === "paper" && (
+          <section className="card materials" aria-label="Materials">
+            {papers.length >= 2 && (
+              <div className="inline collectionBar">
+                <span>{compare ? "Select 2 or 3 papers" : papers.length + " materials"}</span>
+                {compare && (
+                  <button disabled={selected.length < 2} className="btn bluebtn"
+                    onClick={() => open("compare")}>Compare ({selected.length})</button>
+                )}
+                <button className="link soft" onClick={() => {
+                  setCompare(!compare);
+                  setChosen([]);
+                }}>
+                  {!compare && <GitCompare size={16} />}
+                  {compare ? "Cancel" : "Compare"}
+                </button>
+              </div>
+            )}
+            <div className="listpad">
+              {ordered(papers).map((e) => <Row key={e.id} e={e} short />)}
+              {!papers.length && <p className="empty">Save your first paper or reference link.</p>}
+            </div>
+          </section>
+        )}
+
+        {view === "note" && (
+          <section className="card notes" aria-label="Notes">
+            <div className="listpad">
+              {personal.map((e) => <Row key={e.id} e={e} short />)}
+              {!personal.length && <div className="empty">
+                <NotebookPen size={25} />
+                <h3>No notes yet</h3>
+                <p>Capture a meeting takeaway, an idea or a question.</p>
+              </div>}
+              {suggestions.length > 0 && (
+                <details className="ideas">
+                  <summary>Starter ideas and questions ({suggestions.length})</summary>
+                  {suggestions.map((e) => <Row key={e.id} e={e} short />)}
+                </details>
+              )}
+            </div>
+          </section>
+        )}
+        {notebook && <footer className="saveLocation">Saved in this browser only</footer>}
       </main>
       {dialogTitle && (
         <Modal

@@ -16,7 +16,7 @@ The public tracker saves your entries and their revisions in this browser using 
 - Collect references, annotate them and compare two or three papers side by side.
 - Link a gap to evidence. Revise architecture and tooling decisions without losing earlier versions.
 - Track verification, fault injection, milestones and questions across semesters 6 and 7.
-- Export the current notebook as Markdown or JSON from the footer.
+- Export the current notebook as Markdown or JSON from the three-dot menu.
 
 The [workspace source](./workspace) includes a local development guide, the starter literature notes and the database schema. Live entries, private exports, credentials and deployment identifiers are excluded from Git. A fresh installation starts from the curated examples.
 

@@ -2,11 +2,11 @@
 
 Private, one-page tracker for the Verilog B.Tech. project on fault-resilient FPGA accelerators.
 
-- **Workflow** shows one semester at a time. Use the circle to complete or reopen a task. Select a task name for its description, evidence, status and optional due date. The progress bar follows the displayed semester. The footer counts both.
-- **Project context** is the working summary. The mentor link contains public research context and questions for the next meeting.
-- **Materials** collects papers and links. Use Compare to select two or three references. Citation and method fields are optional.
-- **Notes** accepts freeform notes, research gaps, questions, decisions and experiment plans. Earlier revisions can be restored as a new version.
-- **Export** downloads a snapshot of current and archived entries in Markdown or JSON. It excludes the revision journal.
+- **Tasks** opens first. Choose a semester and check off tasks as you go. Open a task for guidance, dates and notes.
+- **Materials** stores papers and links. Paste a URL or enter a title to add one. Open a paper to edit its notes or use Compare to select two or three references.
+- **Notes** puts your writing first. Start typing and the first line becomes the title. More options includes decisions, questions, gaps and experiments. Untouched starter ideas stay collapsed.
+- **Project details** contains your editable project context, mentor profile and repository.
+- **More options** in the header opens prerequisites, archived items and Markdown or JSON export. Exports include current and archived entries and exclude the revision history.
 
 ## Implementation
 
