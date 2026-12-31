@@ -53,21 +53,33 @@ async function start() {
   }
 }
 
-async function load(key: string, inviting = false) {
+async function load(key: string, inviting = false):Promise<void> {
   root.render(<main className="signin"><p role="status">Opening {key ? "team workspace" : "BTP Lab"}…</p></main>);
   try {
     const db = await openNotebook();
     const shared = key ? await connectTeam(key) : undefined;
     const entries = shared ? await shared.read() : await readNotebook(db);
-    if (shared) rememberTeam(key);
+    if (shared) {
+      rememberTeam(key);
+      localStorage.removeItem("btp-pending-"+key);
+    }
     root.render(<Lab
-      key={shared ? "team" : "local"}
+      key={key||"local"}
       initial={mergeSeed(entries)} notebook={db} shared={shared} teamKey={key}
       onCreate={(created) => void load(created, true)} inviteReady={inviting}
     />);
   } catch {
+    const pending=key&&localStorage.getItem("btp-pending-"+key);
+    if(pending&&pending!==key&&!inviting){
+      try{
+        const candidate=await connectTeam(pending);
+        await candidate.read();
+        localStorage.removeItem("btp-pending-"+key);
+        return await load(pending,true);
+      }catch{}
+    }
     failure(key
-      ? "Couldn’t open this team. Check your connection and the link. Keep a copy of your team link before returning to local mode."
+      ? "Couldn’t open this team. Check your connection or ask for the latest link. Keep a copy of your team link before returning to local mode."
       : "Allow browser storage to open your local notebook.", !!key);
   }
 }

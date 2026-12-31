@@ -1,9 +1,10 @@
+import { checkAttachment, chunkSize, verifyFile } from "./files";
 import { fields, kinds, safeURL, states, type Entry } from "./model";
 
 const utf8 = new TextEncoder();
 const syncPath = "/api/team";
 const preference = "btp-active-team-v1";
-const keyPattern = /^[a-f0-9]{64}$/;
+const keyPattern = /^[a-f0-9]{64}(?:[.][a-f0-9]{64})?$/;
 type Row = { id: string; payload: string; version: number; seq?: number };
 
 const hex = (data: Uint8Array) =>
@@ -38,12 +39,13 @@ function encode(bytes: Uint8Array) {
   return btoa(s);
 }
 
-function validate(e: Entry, row: Row) {
-  if (!e || e.id !== row.id || e.version !== row.version ||
+export function validate(e: Entry, row: Pick<Row,"id"|"version">) {
+  if (e?.attachment !== undefined) checkAttachment(e);
+  if (!e || !/^[a-z0-9_-]{1,64}$/i.test(e.id) || !Number.isSafeInteger(e.version) || e.version<0 || e.id !== row.id || e.version !== row.version ||
     !kinds.includes(e.kind) || !states[e.kind].includes(e.status) ||
     typeof e.title !== "string" || !e.title.trim() || e.title.length > 360 ||
     typeof e.archived !== "boolean" || typeof e.updated !== "string" ||
-    !e.fields || typeof e.fields !== "object" ||
+    typeof e.fields !== "object" || Array.isArray(e.fields) || !e.fields || typeof e.fields !== "object" ||
     Object.entries(e.fields).some(([k,v]) =>
       typeof v !== "string" || !fields[e.kind].some(([field]) => k === field)) ||
     (e.fields.url && !safeURL(e.fields.url))) {
@@ -58,10 +60,11 @@ export function newTeamKey() {
 export async function connectTeam(secret: string) {
   if (!keyPattern.test(secret)) throw Error("Invalid team link. Ask for a fresh copy.");
   // Domain-separated keys. The URL fragment stays on the client.
-  const derive = (purpose: string) => crypto.subtle.digest(
-    "SHA-256", utf8.encode("btp-lab:v1:" + purpose + ":" + secret),
+  const [access,content=access]=secret.split(".");
+  const derive = (purpose: string, material=content) => crypto.subtle.digest(
+    "SHA-256", utf8.encode("btp-lab:v1:" + purpose + ":" + material),
   );
-  const token = hex(new Uint8Array(await derive("access")));
+  const token = hex(new Uint8Array(await derive("access",access)));
   const key = await crypto.subtle.importKey("raw", await derive("entries"), "AES-GCM", false, ["encrypt","decrypt"]);
   const binding = (id: string, version: number) => utf8.encode(JSON.stringify([id, version]));
 
@@ -96,11 +99,12 @@ export async function connectTeam(secret: string) {
       signal: AbortSignal.timeout(15000),
     });
     if (result.status === 409 && op === "write") return null;
-    if (result.status === 404) throw Error("Team not found. Check the private link.");
-    if (result.status === 413) throw Error("This upload is too large. Export a backup before continuing.");
+    if (result.status === 404) throw Error(op==="file" ? "Attachment missing." : "Team link invalid or replaced. Ask for the latest link.");
+    if (result.status === 413) throw Error("Upload or team storage limit reached. Save a backup.");
     if (!result.ok || !result.headers.get("content-type")?.includes("application/json"))
       throw Error("Team sync unavailable. Check your connection and retry.");
-    const data = await result.json() as {ok?: boolean; rows?: Row[]};
+    const data = await result.json() as {ok?: boolean; rows?: Row[]; payload?:string};
+    if (op==="file" && data.payload) return [{id:"file",version:1,payload:data.payload}];
     if (op === "read" || op === "history") {
       if (!Array.isArray(data.rows)) throw Error("Incomplete response. Retry sync.");
       return data.rows;
@@ -128,6 +132,31 @@ export async function connectTeam(secret: string) {
     return entries;
   }
   return {
+    async rotate(next:string) {
+      if (!/^[a-f0-9]{64}$/.test(next)) throw Error("Invalid new invite");
+      await call("rotate",{next:hex(new Uint8Array(await derive("access",next)))});
+    },
+    async putFile(meta: NonNullable<Entry["attachment"]>,blob:Blob) {
+      const file=hex(new Uint8Array(await derive("file:"+meta.hash)));
+      for (let part=0;part*chunkSize<blob.size;part++) {
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const bytes=await blob.slice(part*chunkSize,(part+1)*chunkSize).arrayBuffer();
+        const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:binding(file,part)},key,bytes);
+        const packet=new Uint8Array(12+cipher.byteLength);
+        packet.set(iv);packet.set(new Uint8Array(cipher),12);
+        await call("attach",{file,part,payload:encode(packet)});
+      }
+    },
+    async getFile(meta:NonNullable<Entry["attachment"]>) {
+      const file=hex(new Uint8Array(await derive("file:"+meta.hash)));
+      const pieces:ArrayBuffer[]=[];
+      for (let part=0;part*chunkSize<meta.size;part++) {
+        const rows=await call("file",{file,part});
+        const bytes=Uint8Array.from(atob(rows![0].payload),c=>c.charCodeAt(0));
+        pieces.push(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:binding(file,part)},key,bytes.slice(12)));
+      }
+      return verifyFile(meta,new Blob(pieces));
+    },
     async create(local: Entry[]) {
       const rows = await Promise.all(local.filter(e => e.version > 0)
         .map(e => seal({...e, version: 1})));

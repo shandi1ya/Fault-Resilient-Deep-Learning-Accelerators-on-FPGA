@@ -1406,3 +1406,59 @@ main { padding-block: 24px 42px; }
   .brand a { gap: 6px; }
   .topbar { gap: 4px; padding-inline: 10px; }
 }
+
+/* Research files and measurements */
+.filePick {
+  cursor:pointer;position:relative;display:flex;align-items:center;justify-content:center;
+  border:1px dashed var(--accent);border-radius:10px;gap:9px;min-width:0;
+  background:var(--muted);color:var(--blueText);font-weight:540;
+  font-size:.91rem;padding:15px;overflow-wrap:anywhere;margin:16px 0;
+}
+.filePick:hover {background:var(--soft)}
+.filePick:focus-within {outline:2px solid var(--blueText);outline-offset:3px}
+.filePick input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.filePick svg,.fileLink svg, .detail .link svg {flex-shrink:0;width:17px;height:17px}
+.fileLink {max-width:100%;overflow-wrap:anywhere;margin:6px 0 12px;}
+.attach .filePick {margin:0;flex:1}
+.editor {grid-template-columns:minmax(0,1fr)}
+.measurements {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.measurements .field {font-size:.84rem;align-content:end}
+.reviewCount {margin-right:auto}
+.restoreBox {border:1px solid var(--edge);border-radius:10px;padding:14px;font-size:.91rem}
+.restoreBox label {display:block;margin:12px 0}
+.runGrid {overflow:auto;max-height:55dvh;max-width:100%;margin:16px 0;border:1px solid var(--edge);border-radius:10px}
+.experiments .runGrid {margin:0;border:0;border-radius:0}
+.runGrid table {table-layout:auto;min-width:100%;font-variant-numeric:tabular-nums}
+.runGrid td,.runGrid th {text-align:right;white-space:nowrap;padding:14px 16px;font-size:.86rem}
+.runGrid tr>:first-child {text-align:left;min-width:155px;max-width:275px;white-space:normal;position:sticky;left:0;background:var(--paper);border-right:1px solid var(--edge)}
+.runGrid th:first-child {z-index:2;background:var(--soft)}
+.runGrid td:last-child,.runGrid th:last-child {border-right:none}
+.runGrid small {display:block;color:var(--sub);margin-top:4px;font-size:.78rem}
+.runGrid tbody tr:hover td {background:var(--hover)}
+.runGrid .link {font-size:.92rem;overflow-wrap:anywhere}
+.experiments .ref {padding-block:15px;gap:12px}
+.experiments .ref small {color:var(--sub)}
+.experiments .empty {padding:36px 16px}
+.experiments .empty .link {margin-top:14px}
+.sharePanel .btn {margin:4px 6px 4px 0}
+.detail p{overflow-wrap:anywhere}
+@media(max-width:850px){
+  .viewBar nav button {padding-inline:9px}
+  .viewBar nav svg {display:none}
+}
+@media(max-width:640px){
+  .viewBar {flex-wrap:wrap;gap:10px}
+  .viewBar nav {flex:1;justify-content:space-between}
+  .viewBar nav button {padding-inline:7px;font-size:.83rem}
+  .measurements {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .reviewCount {display:none}
+  .collectionBar {gap:8px}
+  .runGrid tr>:first-child {min-width:126px;max-width:142px}
+  .runGrid td,.runGrid th {padding:11px}
+}
+@media(max-width:470px){
+  .viewBar nav {flex-basis:100%}
+  .viewBar .addCurrent {width:100%;min-height:38px;}
+  .viewBar .addCurrent span {display:inline}
+  .viewBar nav button {padding-inline:5px;font-size:clamp(.72rem,3.42vw,.88rem)}
+}

@@ -12,11 +12,11 @@ A B.Tech. research workspace for investigating how faults in FPGA inference hard
 
 Anyone with the link can view or edit your team data. Never post it in GitHub or a public chat. Save the link securely before clearing browser storage. Use **Team → Leave on this device** to reopen the separate local notebook. Leaving a device does not revoke its old link. A joining browser’s local entries remain separate. Theme and semester selection are device preferences.
 
-The page encrypts entries with Web Crypto before sending them to the sync service. The team secret is in a URL fragment and browser storage. Only the derived access token, entry IDs, version numbers and encrypted contents are sent to the service. No GitHub access token is needed. Keep repository write access limited to trusted maintainers since they can publish changes to the frontend.
+The page encrypts entries with Web Crypto before sending them to the sync service. The team secret is in a URL fragment and browser storage. Only the derived access token, entry IDs, version numbers, opaque attachment IDs, chunk numbers and encrypted contents are sent to the service. No GitHub access token is needed. Keep repository write access limited to trusted maintainers since they can publish changes to the frontend.
 
 ## Project status
 
-**BTP Lab** is a one-page tracker for tasks, project context, materials and notes. The board, network and injection model are candidates for discussion with the faculty mentor. The starter examples illustrate the arithmetic. RTL implementation, hardware measurements and publication review are planned work.
+**BTP Lab** is a one-page tracker for tasks, project context, materials, experiments and notes. The board, network and injection model are candidates for discussion with the faculty mentor. The starter examples illustrate the arithmetic. RTL implementation, hardware measurements and publication review are planned work.
 
 ## Using the workspace
 
@@ -49,3 +49,11 @@ Start with clean inference matched against a bit-exact reference. For each fault
 - [FPGA deployment on the Kria KV260, Lata et al.](https://doi.org/10.1016/j.cmpbup.2025.100205)
 - [Single-event faults in DNN pipelines, Jonckers et al.](https://arxiv.org/abs/2512.00028)
 - [Selective triple modular redundancy, García Bertoa et al.](https://doi.org/10.1109/MDAT.2022.3174181)
+
+## Papers, results and recovery
+
+- **Materials** accepts links and PDF attachments up to 12 MiB each. Record authors, venue, year, DOI, method, findings and open gaps. Filter reading status, compare up to three papers or copy a citation generated from saved metadata. Verify missing metadata before publication.
+- **Experiments → Upload results** creates one editable run per data row or labelled report. Check the preview before saving. Download the CSV header template in that dialog. JSON supports arrays of objects, a single object and a runs array, with optional nested metrics. Plain reports support common Vivado utilization, total on-chip power and WNS rows, or labelled measurements such as LUTs and accuracy. Unsupported fields are omitted from the table and retained in the original file. Upload up to 100 runs at once. Separate reports produce separate rows.
+- Use percent values from 0 to 100, watts, MHz and cycles. Explicit accuracy_fraction and fault_tolerance_fraction columns are converted to percentages. Power_mW is converted to watts. Fault tolerance is never inferred from accuracy. Enter a GitHub commit SHA and an optional repository-relative Verilog path to open the corresponding source. With no commit the link follows main. This integration only creates links.
+- **More → Backup & restore** downloads a private, unencrypted .btp snapshot with current and archived entries plus their files. Keep it somewhere secure. Revision history stays in the workspace. Restore checks attachments, skips identical records and defaults to preserving edited records. Opt in to apply differences as new revisions. A failed multi-entry import can be resumed by selecting the file again. JSON exports contain metadata only.
+- **Team → Replace private link** invalidates other devices' grants. Share the replacement privately. This changes access while retaining the encryption key and past revisions. It cannot recall previously downloaded copies. All holders of the active team link can rotate it. Team attachments are encrypted in chunks with a quota of 800 chunks of up to 660,000 bytes per team, including historical attachments.

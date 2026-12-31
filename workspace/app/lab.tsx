@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import {
+  Upload,
   LayoutGrid,
   Moon,
   Sun,
@@ -60,6 +61,9 @@ import {
   type Entry,
   type Kind,
 } from "./model";
+import {describe,localFiles} from "./files";
+import {checkRun,metrics,rtlURL} from "./research";
+import {PaperCitation,AttachmentButton,Backup,ImportPanel,Results} from "./panels";
 import { seed } from "./seed";
 import { connectTeam, newTeamKey, rememberTeam, teamURL, type SharedNotebook } from "./team";
 import { readNotebook, saveToNotebook } from "./browser-store";
@@ -134,6 +138,7 @@ function ThemeToggle() {
 const views = [
   { name: "Tasks", kind: "milestone", icon: ClipboardList },
   { name: "Materials", kind: "paper", icon: FolderOpen },
+  { name: "Experiments", kind: "experiment", icon: FlaskConical },
   { name: "Notes", kind: "note", icon: NotebookPen },
 ] as const;
 type View = (typeof views)[number]["kind"];
@@ -164,6 +169,7 @@ const tone = (s: string) =>
         ? "orange"
         : "gray";
 type Popup =
+  | "import"
   | "share"
   | "project"
   | "search"
@@ -418,6 +424,9 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
   onCreate?: (key: string) => void;
   inviteReady?: boolean;
 }) {
+  const [file,setFile]=useState<File>();
+  const [filter,setFilter]=useState("All");
+  const files=shared||localFiles;
   const [online, setOnline] = useState(true);
   const [copied, setCopied] = useState(false);
   const [manualLink, setManualLink] = useState(false);
@@ -494,6 +503,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
   }
   function startEdit(e: Entry) {
     setId(e.id);
+    setFile(undefined);
     setDraft({ ...e, fields: { ...e.fields } });
     setDirty(false);
     open("edit");
@@ -571,7 +581,13 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
     try {
       const key = newTeamKey();
       const connection = await connectTeam(key);
-      await connection.create(await readNotebook(notebook));
+      const local=await readNotebook(notebook);
+      await connection.create(local);
+      const uploaded=new Set<string>();
+      for(const {attachment:a} of local) if(a&&!uploaded.has(a.hash)){
+        await connection.putFile(a,await localFiles.getFile(a));
+        uploaded.add(a.hash);
+      }
       rememberTeam(key);
       onCreate(key);
     } catch (err) {
@@ -581,6 +597,50 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
     }
   }
 
+  async function replaceLink(){
+    if(!shared||!teamKey||!onCreate||saving)return;
+    setSaving(true);setError("");
+    const access=newTeamKey();
+    const key=access+"."+teamKey.split(".").pop();
+    try{
+      localStorage.setItem("btp-pending-"+teamKey,key);
+      await shared.rotate(access);
+      rememberTeam(key);
+      localStorage.removeItem("btp-pending-"+teamKey);
+      onCreate(key);
+    }catch{
+      setError("Could not confirm replacement. Reload to check the active team link.");
+      setSaving(false);
+    }
+  }
+
+  async function applyBatch(batch:Entry[],blobs:Map<string,Blob>){
+    if(!notebook||saving)return;
+    setSaving(true);
+    const uploaded=new Set<string>();
+    let count=0;
+    try{
+      for(const e of batch){
+        const a=e.attachment;
+        if(a&&!uploaded.has(a.hash)){
+          const file=blobs.get(a.hash);
+          if(!file)throw Error("Attachment missing.");
+          await files.putFile(a,file);uploaded.add(a.hash);
+        }
+        const row={...e,id:e.id||crypto.randomUUID()};
+        const result=shared?await shared.save(row):await saveToNotebook(notebook,row);
+        if(!result)throw Error("A newer entry exists. Review before retrying.");
+        count++;
+        setEntries(old=>old.some(x=>x.id===result.id)
+          ?old.map(x=>x.id===result.id&&x.version<=result.version?result:x)
+          :[...old,result]);
+      }
+      open("none");tell(count+(count===1?" entry saved":" entries saved"));
+    }catch(err){
+      await refresh();
+      throw Error(count+" of "+batch.length+" saved. "+(err instanceof Error?err.message:"Please retry."));
+    }finally{setSaving(false)}
+  }
   async function copyInvite() {
     if (!teamKey) return;
     try {
@@ -603,6 +663,11 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
     };
     if (first) setDraft(update);
     try {
+      if(update.kind==="experiment")checkRun(update.fields);
+      if(update.kind==="paper"&&popup==="edit"&&file){
+        update.attachment=await describe(file,"paper");
+        await files.putFile(update.attachment,file);
+      }
       const data = shared ? await shared.save(update) : notebook
         ? await saveToNotebook(notebook, update)
         : await saveToServer(update);
@@ -620,7 +685,8 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
       setDirty(false);
       if (data.archived) setChosen((old) => old.filter((v) => v !== data.id));
       if (data.kind === "milestone") selectSemester(data.fields.semester);
-      if (first && data.kind === "paper") switchView("paper");
+      if (first && data.kind === "paper") {setFilter("All");switchView("paper");}
+      if (first && data.kind === "experiment") switchView("experiment");
       if (first && logKinds.includes(data.kind)) switchView("note");
       if (keep && !data.archived && data.kind !== "context") open("detail");
       else open("none");
@@ -717,7 +783,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
             <span>{e.title}</span>
             <small>
               {isPaper
-                ? summary(e) || e.fields.url || e.status
+                ? [summary(e),e.status,e.attachment?"PDF":""].filter(Boolean).join(" · ")
                 : short
                   ? e.kind === "note" ? fmt(e.updated) : names[e.kind] + " · " + e.status
                   : ""}
@@ -746,7 +812,6 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
     "question",
     "decision",
     "gap",
-    "experiment",
   ];
   const logs = ordered(active.filter((e) => logKinds.includes(e.kind)));
   const personal = logs.filter((e) => e.version > 0);
@@ -774,8 +839,8 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
         if (!title) return setError("Write a note or give it a title.");
       }
       if (!title && draft.kind === "paper") {
-        if (!url) return setError("Paste a link or enter a material title.");
-        title = new URL(url).hostname.replace(/^www\./, "");
+        if (!url&&!file) return setError("Attach a PDF, paste a link or enter a title.");
+        title = file?file.name.replace(/\.pdf$/i,""):new URL(url!).hostname.replace(/^www\./, "");
       }
       if (!title) return setError("Add a title to save this entry.");
       void save({ ...draft, title }, false);
@@ -817,12 +882,12 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
             );
             const pick = {
               milestone: draft.id ? ["semester", "date", "notes"] : [],
-              paper: draft.id ? ["url", "notes"] : ["url"],
+              paper: ["url","finding","limit"],
               context: ["notes"],
               note: ["notes"],
               question: ["notes", "answer"],
               gap: ["notes"],
-              experiment: ["notes", "results"],
+              experiment: ["date","commit","rtl","results"],
               decision: ["choice", "notes"],
               lesson: ["notes"],
             }[draft.kind];
@@ -890,19 +955,34 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
                 </label>
               );
             };
-            const rest = fields[draft.kind].filter(([key]) => !plain(key));
+            const rest = fields[draft.kind].filter(([key]) => !plain(key)&&!(draft.kind==="experiment"&&metrics.some(([k])=>k===key)));
             return (
               <>
                 {draft.kind !== "context" && draft.kind !== "note" &&
-                  (draft.kind !== "paper" || draft.id) && titleField}
-                {draft.id && statusField}
+                  draft.kind !== "paper" && titleField}
+                {draft.kind==="paper"&&<>
+                  {notebook&&<div className="inline attach">
+                    <label className="filePick"><Upload/> {file?.name||draft.attachment?.name||"Attach PDF · up to 12 MB"}
+                      <input type="file" accept=".pdf,application/pdf" disabled={saving} onChange={ev=>{
+                        const chosen=ev.target.files?.[0];ev.target.value="";
+                        if(chosen){setFile(chosen);setDirty(true);setError("");}
+                      }}/>
+                    </label>
+                    {(file||draft.attachment)&&<button className="link" type="button" onClick={()=>{
+                      if(file)setFile(undefined);else change({attachment:undefined});
+                    }}>{file?"Clear":"Remove PDF"}</button>}
+                  </div>}
+                  {titleField}
+                </>}
+                {(draft.id||draft.kind==="paper"||draft.kind==="experiment")&&statusField}
+                {draft.kind==="experiment"&&<div className="measurements">{metrics.map(renderField)}</div>}
                 {pick.map((key) =>
                   renderField(fields[draft.kind].find((f) => f[0] === key)!),
                 )}
-                {draft.kind === "paper" && !draft.id && titleField}
+
                 {rest.length > 0 && (
                   <details className="additional">
-                    <summary>More options</summary>
+                    <summary>{draft.kind==="paper"?"Authors, citation details & notes":"More options"}</summary>
                     {draft.kind === "note" && titleField}
                     {!draft.id && editableLog && (
                       <label className="field">
@@ -931,7 +1011,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
                         />
                       </label>
                     )}
-                    {!draft.id && statusField}
+                    {!draft.id&&draft.kind!=="paper"&&draft.kind!=="experiment"&&statusField}
                     {rest.map(renderField)}
                   </details>
                 )}
@@ -998,6 +1078,8 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
           {e.kind === "paper" ? "Open material" : "Open source"}
         </Source>
       );
+    if(k==="rtl"&&rtlURL(v,e.fields.commit))return <Source url={rtlURL(v,e.fields.commit)}>{v} on GitHub</Source>;
+    if(k==="commit"&&/^[a-f0-9]{7,40}$/i.test(v))return <Source url={repo+"/commit/"+v}>View {v.slice(0,8)} on GitHub</Source>;
     if (k === "date") return fmt(v);
     if (k === "related") {
       const x = entries.find((en) => en.id === v);
@@ -1032,6 +1114,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
             </span>
           </div>
           <h2>{e.title}</h2>
+          {e.attachment&&<AttachmentButton read={files.getFile} meta={e.attachment}/>}
           {e.id === "milestone-2" && (
             <button className="link" onClick={() => open("guide")}>
               <BookOpen size={16} />
@@ -1044,6 +1127,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
                 {[f.authors, f.venue, f.year].filter(Boolean).join(" · ")}
               </p>
               {f.url && renderValue(e, "url")}
+              <PaperCitation entry={e}/>
             </>
           )}
           {fields[e.kind].map(([key, label]) => {
@@ -1175,7 +1259,8 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
               project: "Project details",
               mentor: "Faculty mentor",
               search: "Search workspace",
-              export: "Export workspace",
+              export: "Backup & restore",
+              import: "Upload results",
               compare: "Compare materials",
               history: "Revision history",
               archive: "Archived entries",
@@ -1240,9 +1325,14 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
                 </label>
               )}
               <details>
+                <summary>Replace private link</summary>
+                <p>The old link will stop working on every other device. Send the new link to Harsh. Previously downloaded copies stay on those devices.</p>
+                <button className="btn danger" disabled={saving||!online} onClick={replaceLink}>{saving?"Replacing…":"Revoke old link and create new one"}</button>
+              </details>
+              <details>
                 <summary>Leave on this device</summary>
                 <p>Save your link first. Leaving reopens your separate local copy. Other team members keep access.</p>
-                <button className="btn" onClick={() => { rememberTeam(""); location.reload(); }}>
+                <button className="btn" disabled={saving} onClick={() => { rememberTeam(""); location.reload(); }}>
                   Return to local copy
                 </button>
               </details>
@@ -1351,6 +1441,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
           </button>
         </div>
       );
+    if(popup==="import")return <ImportPanel entries={entries} saving={saving} apply={applyBatch} manual={()=>create("experiment")}/>;
     if (popup === "edit") return editor();
     if (popup === "detail" && item) return details(item);
     if (popup === "history" && item)
@@ -1373,6 +1464,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
               <p>
                 {v.title} · {v.status}
               </p>
+              {v.attachment&&<AttachmentButton meta={v.attachment} read={files.getFile}/>}
               {fields[v.kind]
                 .filter(([k]) => v.fields[k])
                 .map(([k, l]) => (
@@ -1440,7 +1532,8 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
             current notes and archived items. Earlier revisions stay in BTP Lab.
           </p>
           {notebook && !shared && <p>Changes stay in this browser. Export a backup before clearing site data or changing devices.</p>}
-          <button className="export" onClick={() => download(entries, true)}>
+          {notebook&&<Backup entries={entries} read={files.getFile} saving={saving} apply={applyBatch}/>}
+          <button className="export" disabled={saving} onClick={() => download(entries, true)}>
             <FileText />
             <span>
               Markdown
@@ -1451,7 +1544,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
           <button className="export" onClick={() => download(entries, false)}>
             <CodeXml />
             <span>
-              JSON<small>Structured data for scripts and analysis</small>
+              JSON<small>Structured data without file contents</small>
             </span>
             <Download />
           </button>
@@ -1515,7 +1608,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
                 <div className="menu">
                   <button onClick={() => open("guide")}><BookOpen />Prerequisites</button>
                   <button onClick={() => open("archive")}><Archive />Archive</button>
-                  <button onClick={() => open("export")}><Download />Export</button>
+                  <button onClick={() => open("export")}><Download />Backup &amp; restore</button>
                 </div>
               )}
             </div>
@@ -1552,13 +1645,15 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
               </button>
             ))}
           </nav>
-          <button className="btn bluebtn addCurrent"
+          {view==="experiment"&&notebook?<button className="btn bluebtn addCurrent" onClick={()=>open("import")} aria-label="Upload results">
+            <Upload size={18}/> Upload<span>results</span></button>:<button className="btn bluebtn addCurrent"
             aria-label={"Add " + names[view].toLowerCase()}
             onClick={() => create(view)}>
             <Plus size={18} /> Add<span>{names[view].toLowerCase()}</span>
-          </button>
+          </button>}
         </div>
 
+        {view==="experiment"&&<Results entries={ordered(group("experiment"))} open={detail} upload={()=>notebook?open("import"):create("experiment")} manual={()=>create("experiment")}/>}
         {view === "milestone" && (
           <section className="card tasks" aria-label="Tasks">
             <div className="taskProgress">
@@ -1576,14 +1671,15 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
 
         {view === "paper" && (
           <section className="card materials" aria-label="Materials">
-            {papers.length >= 2 && (
+            {papers.length > 0 && (
               <div className="inline collectionBar">
-                <span>{compare ? "Select 2 or 3 papers" : papers.length + " materials"}</span>
+                {!compare?<Select label="Reading status" options={["All",...states.paper]} value={filter} onChange={setFilter}/>:<span>Select 2 or 3 papers</span>}
+                {!compare&&<span className="reviewCount">{papers.filter(e=>e.status==="Reviewed").length} of {papers.length} reviewed</span>}
                 {compare && (
                   <button disabled={selected.length < 2} className="btn bluebtn"
                     onClick={() => open("compare")}>Compare ({selected.length})</button>
                 )}
-                <button className="link soft" onClick={() => {
+                <button className="link soft" disabled={papers.length<2} onClick={() => {
                   setCompare(!compare);
                   setChosen([]);
                 }}>
@@ -1593,7 +1689,8 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
               </div>
             )}
             <div className="listpad">
-              {ordered(papers).map((e) => <Row key={e.id} e={e} short />)}
+              {!compare&&filter!=="All"&&papers.length>0&&!papers.some(e=>e.status===filter)&&<p className="empty">No materials with this status.</p>}
+              {ordered(papers.filter(e=>compare||filter==="All"||e.status===filter)).map((e) => <Row key={e.id} e={e} short />)}
               {!papers.length && <p className="empty">Save your first paper or reference link.</p>}
             </div>
           </section>
@@ -1633,7 +1730,7 @@ export default function Lab({ initial, notebook, shared, teamKey, onCreate, invi
           key={popup + (popup === "detail" ? id : "")}
           title={dialogTitle}
           close={close}
-          wide={popup === "compare"}
+          wide={popup === "compare"||popup==="import"}
           sub={popup === "export"}
         >
           {dialogBody()}

@@ -11,7 +11,9 @@ export const kinds = [
 ] as const;
 export type Kind = (typeof kinds)[number];
 export type Section = Kind | "overview";
+export type Attachment = {hash:string; name:string; size:number};
 export type Entry = {
+  attachment?: Attachment;
   id: string;
   kind: Kind;
   title: string;
@@ -28,7 +30,7 @@ export const states: Record<Kind, string[]> = {
   paper: ["To read", "Reading", "Reviewed"],
   gap: ["Candidate", "Investigating", "Supported", "Ruled out"],
   decision: ["Proposed", "Evaluating", "Decided", "Revisit"],
-  experiment: ["Planned", "Running", "Analyzed", "Blocked"],
+  experiment: ["Planned", "Imported", "Running", "Analyzed", "Blocked"],
   milestone: ["Planned", "In progress", "Completed", "Blocked"],
   question: ["Open", "Discussing", "Resolved"],
 };
@@ -111,6 +113,7 @@ export const fields: Record<Kind, Field[]> = {
   paper: [
     ["authors", "Authors", "First author et al."],
     ["year", "Year", "2026"],
+    ["doi", "DOI", "10.…"],
     ["venue", "Venue", "Journal, conference or preprint"],
     url,
     [
@@ -128,7 +131,7 @@ export const fields: Record<Kind, Field[]> = {
     ],
     [
       "limit",
-      "Limitations & relevance",
+      "Research gap & limitations",
       "What does this evidence leave unresolved for your BTP?",
       "long",
     ],
@@ -184,6 +187,21 @@ export const fields: Record<Kind, Field[]> = {
     url,
   ],
   experiment: [
+    ["luts","LUTs","Used"],
+    ["ffs","Flip-flops","Used"],
+    ["dsps","DSPs","Used"],
+    ["bram","BRAM tiles","Used"],
+    ["power","Power (W)","Watts"],
+    ["clock","Clock (MHz)","MHz"],
+    ["latency","Latency (cycles)","Cycles"],
+    ["accuracy","Accuracy (%)","0–100"],
+    ["tolerance","Fault tolerance (%)","0–100"],
+    ["injected","Faults injected","Total"],
+    ["masked","Faults masked","Count"],
+    ["slack","WNS (ns)","Signed slack"],
+    ["commit","GitHub commit","7–40 character commit SHA"],
+    ["rtl","Verilog file in GitHub","rtl/accelerator.v"],
+    ["source","Result source","File and row"],
     [
       "hypothesis",
       "Hypothesis",
