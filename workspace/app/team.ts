@@ -92,17 +92,22 @@ export async function connectTeam(secret: string) {
   }
 
   async function call(op: string, args: object) {
-    const result = await fetch(syncPath, {
+    const request=(direct:boolean)=>fetch(direct?"https://btp-lab-team-sync-aks.selectbard1024.chatgpt.site/api/team":syncPath, {
       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": direct?"text/plain":"application/json"},
       body: JSON.stringify({op, token, ...args}),
       signal: AbortSignal.timeout(15000),
     });
+    let result = await request(false);
+    // A proxy can return HTML before reaching the API. Only retry gateway failures.
+    if([502,503,504].includes(result.status)&&!result.headers.get("content-type")?.includes("application/json")){
+      result=await request(true).catch(()=>result);
+    }
     if (result.status === 409 && op === "write") return null;
     if (result.status === 404) throw Error(op==="file" ? "Attachment missing." : "Team link invalid or replaced. Ask for the latest link.");
     if (result.status === 413) throw Error("Upload or team storage limit reached. Save a backup.");
     if (!result.ok || !result.headers.get("content-type")?.includes("application/json"))
-      throw Error("Team sync unavailable. Check your connection and retry.");
+      throw Error("Team sync unavailable (HTTP "+result.status+"). Check your connection and retry.");
     const data = await result.json() as {ok?: boolean; rows?: Row[]; payload?:string};
     if (op==="file" && data.payload) return [{id:"file",version:1,payload:data.payload}];
     if (op === "read" || op === "history") {
